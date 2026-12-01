@@ -232,6 +232,15 @@
   .uamiss { padding: 20px 14px; color: var(--muted); font-style: italic; }
   .k { color: var(--muted); }
 
+  /* local soundings */
+  .sndsites { display: flex; gap: 4px; padding: 10px 14px 0; flex-wrap: wrap; }
+  .sndsites button { border: 1px solid var(--line); background: var(--card2); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+  .sndsites button.on { border-color: var(--accent); color: var(--accent); }
+  .sndwho { padding: 8px 14px 0; font-size: 14px; }
+  .sndwho .k { font-size: 13px; }
+  .sndcrop { position: relative; overflow: hidden; background: #fff; }
+  .sndcrop img { display: block; max-width: none; }
+
   .msg { text-align: center; color: var(--muted); padding: 60px 16px; }
   .msg .big { font-size: 48px; }
   .msg button { margin-top: 12px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
@@ -1015,7 +1024,8 @@ function render(staleNote) {
       ${dayRows}
     </section>
     <div id="radarSlot"></div>
-    ${uaCard()}`;
+    ${uaCard()}
+    ${sndCard()}`;
   $("#refresh").onclick = () => load(loc);
   const tk = topKind(d.alerts);
   document.title = tk === "warning" ? "🚨 Weather" : tk === "watch" ? "⚠️ Weather" : "Weather";
@@ -1091,6 +1101,10 @@ $("#main").addEventListener("click", e => {
   const ua = e.target.closest("[data-ua]"), ub = e.target.closest("[data-uaback]");
   if (ua) { uaLevel = ua.dataset.ua; store.set("wx.uaLevel", uaLevel); render(); return; }
   if (ub) { uaBack = Math.max(0, uaBack + +ub.dataset.uaback); render(); return; }
+  const ss = e.target.closest("[data-snds]"), sb = e.target.closest("[data-sndback]"), sv = e.target.closest("[data-sndview]");
+  if (ss) { sndSite = ss.dataset.snds; render(); return; }
+  if (sb) { sndBack = Math.max(0, sndBack + +sb.dataset.sndback); render(); return; }
+  if (sv) { sndView = sv.dataset.sndview; store.set("wx.sndView", sndView); render(); return; }
   if (e.target.closest(".wreset")) { try { localStorage.removeItem(wbgtKey()); } catch {} render(); return; }
   const sc = e.target.closest("[data-spc]");
   if (sc) { spcOpen = spcOpen === sc.dataset.spc ? null : sc.dataset.spc; render(); return; }
@@ -1168,13 +1182,77 @@ function uaCard() {
     <div class="onote">SPC's objective analyses of the 00Z and 12Z balloon soundings, posted about an hour after each launch. Tap the map for full size.</div>
   </details>`;
 }
+// Upper-air launch sites on SPC's sounding page; coordinates from the Iowa Environmental Mesonet RAOB list
+const SND_SITES = [
+  ["76405",24.07,-110.3,"La Paz, BCS"], ["76458",23.18,-106.4,"Mazatlán, SIN"], ["ABQ",35.05,-106.6,"Albuquerque, NM"], ["ABR",45.45,-98.4,"Aberdeen, SD"],
+  ["ALB",42.75,-73.8,"Albany, NY"], ["AMA",35.23,-101.7,"Amarillo, TX"], ["APX",45.07,-82.4,"Gaylord, MI"], ["BIS",46.77,-100.7,"Bismarck, ND"],
+  ["BMX",33.18,-86.78,"Birmingham, AL"], ["BNA",36.13,-86.6,"Nashville, TN"], ["BOI",43.57,-116.2,"Boise, ID"], ["BRO",25.9,-97.4,"Brownsville, TX"],
+  ["BUF",42.93,-78.7,"Buffalo, NY"], ["CAR",46.87,-68,"Caribou, ME"], ["CHS",32.9,-80,"Charleston, SC"], ["CRP",27.77,-97.5,"Corpus Christi, TX"],
+  ["DDC",37.77,-99.9,"Dodge City, KS"], ["DRT",29.37,-100.9,"Del Rio, TX"], ["DTX",42.7,-83.4,"Detroit, MI"], ["DVN",41.62,-90.5,"Davenport, IA"],
+  ["EPZ",31.87,-106.7,"Santa Teresa, NM"], ["FFC",33.37,-84.5,"Peachtree City, GA"], ["FGZ",35.23,-111.8,"Flagstaff, AZ"], ["FWD",32.79,-96.7,"Fort Worth, TX"],
+  ["GGW",48.22,-106.6,"Glasgow, MT"], ["GJT",39.13,-108.5,"Grand Junction, CO"], ["GRB",44.48,-88.1,"Green Bay, WI"], ["GSO",36.08,-79.9,"Greensboro, NC"],
+  ["GYX",43.8927,-70.257,"Gray, ME"], ["IAD",38.95,-77.4,"Sterling, VA"], ["ILN",39.43,-83.8,"Wilmington, OH"], ["ILX",40.15,-88.6,"Lincoln, IL"],
+  ["INL",48.57,-93.3,"International Falls, MN"], ["JAN",32.32,-90,"Jackson, MS"], ["JAX",30.5,-81.7,"Jacksonville, FL"], ["KEY",24.55,-81.7,"Key West, FL"],
+  ["LBF",41.13,-100.6,"North Platte, NE"], ["LCH",30.12,-93.2,"Lake Charles, LA"], ["LIX",30.25,-89.7,"Slidell, LA"], ["LKN",40.87,-114.2,"Elko, NV"],
+  ["LMN",36.62,-97.48,"Lamont, OK"], ["LZK",34.83,-92.2,"Little Rock, AR"], ["MAF",31.95,-102.2,"Midland, TX"], ["MFL",25.82,-80.2,"Miami, FL"],
+  ["MFR",42.37,-122.8,"Medford, OR"], ["MHX",34.78,-76.88,"Newport, NC"], ["NKX",32.85,-117.1,"San Diego, CA"], ["OAK",37.73,-122.2,"Oakland, CA"],
+  ["OAX",41.32,-95.6,"Omaha, NE"], ["OKX",40.8656,-72.8645,"Upton, NY"], ["OTX",47.7,-116.4,"Spokane, WA"], ["OUN",35.22,-97.4,"Norman, OK"],
+  ["PIT",40.5,-80.2,"Pittsburgh, PA"], ["REV",39.57,-118.2,"Reno, NV"], ["RIW",43.07,-108.4,"Riverton, WY"], ["RNK",37.2,-79.5,"Blacksburg, VA"],
+  ["SGF",37.23,-93.3,"Springfield, MO"], ["SHV",32.47,-93.8,"Shreveport, LA"], ["SLC",40.78,-111.9,"Salt Lake City, UT"], ["SLE",44.92,-123,"Salem, OR"],
+  ["TBW",27.7,-82.4,"Tampa Bay, FL"], ["TFX",47.46,-110.6,"Great Falls, MT"], ["TOP",39.07,-95.6,"Topeka, KS"], ["UIL",47.95,-124.5,"Quillayute, WA"],
+  ["UNR",44.07,-102.8,"Rapid City, SD"], ["VBG",34.73,-120.5,"Vandenberg, CA"], ["VEF",36.047,-115.1845,"Las Vegas, NV"], ["WMW",46.38,-75.9,"Maniwaki, QC"],
+  ["WPL",51.47,-90.2,"Pickle Lake, ON"], ["XMR",28.47,-80.5,"Cape Canaveral, FL"], ["YQI",43.83,-66,"Yarmouth, NS"]];
+
+/* ---------- local soundings: SPC's plots of the nearest balloon launches (00Z/12Z) ----------
+   Balloons go up about an hour before each cycle; SPC posts the plot from about HH:30 after it.
+   Loads only when the card is opened. */
+let sndOpen = false, sndBack = 0, sndSite = null, sndView = store.get("wx.sndView", "skewt");
+const SND_W = 1180, SND_H = 826;
+// crops of SPC's plot (x, y, width, height in its pixels)
+const SND_VIEWS = { skewt: ["Skew-T", [0, 0, 600, 600]], hodo: ["Hodograph", [752, 0, 428, 470]], full: ["Full", null] };
+function sndMiles(a, b, c, d) {
+  const r = x => x * Math.PI / 180, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2;
+  return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+}
+function sndCycle(back) {
+  const d = new Date(Date.now() - 40 * 60e3);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours() >= 12 ? 12 : 0) - back * 12 * 3600e3;
+}
+function sndCard() {
+  if (!loc) return "";
+  const near = SND_SITES.map(([id, lat, lon, name]) => ({ id, name, mi: sndMiles(+loc.lat, +loc.lon, lat, lon) })).sort((a, b) => a.mi - b.mi).slice(0, 3);
+  const site = near.find(x => x.id === sndSite) || near[0];
+  const c = sndCycle(sndBack), d = new Date(c), z = n => String(n).padStart(2, "0");
+  const dir = `https://www.spc.noaa.gov/exper/soundings/${z(d.getUTCFullYear() % 100)}${z(d.getUTCMonth() + 1)}${z(d.getUTCDate())}${z(d.getUTCHours())}_OBS/`;
+  const url = dir + site.id + ".gif";
+  const cyc = `${d.getUTCHours() ? "12Z" : "00Z"} ${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(c)}`;
+  const launched = fmt(c - 3600e3, { weekday: "short", hour: "numeric" });
+  const crop = SND_VIEWS[sndView] ? SND_VIEWS[sndView][1] : null;
+  const img = `<img class="sndimg uaimg" src="${url}" alt="${esc(site.name)} sounding ${cyc}"`;
+  const pic = !crop ? `${img}>` : (() => {
+    const [x, y, w, h] = crop;
+    return `<div class="sndcrop" style="aspect-ratio:${w}/${h}">${img} style="width:${SND_W / w * 100}%;margin-left:${-x / w * 100}%;margin-top:${-y / w * 100}%"></div>`;
+  })();
+  return `<details class="card ua snd" ${sndOpen ? "open" : ""}>
+    <summary><h2>Local soundings <span>· ${esc(site.id)} · ${cyc} ▾</span></h2></summary>
+    <div class="sndsites">${near.map(x => `<button data-snds="${x.id}" class="${x.id === site.id ? "on" : ""}">${esc(x.id)} <span class="k">${Math.round(x.mi)} mi</span></button>`).join("")}</div>
+    <div class="sndwho"><b>${esc(site.name)}</b> <span class="k">(${esc(site.id)}) · balloon up about ${esc(launched)} · ${cyc} sounding</span></div>
+    <div class="uatabs">${Object.entries(SND_VIEWS).map(([k, [n]]) => `<button data-sndview="${k}" class="${k === sndView ? "on" : ""}">${n}</button>`).join("")}</div>
+    <div class="uanav"><button data-sndback="1">◀ older</button><span>${cyc} <span class="k">(${fmt(c, { hour: "numeric" })} local)</span></span><button data-sndback="-1" ${sndBack ? "" : "disabled"}>newer ▶</button></div>
+    ${sndOpen ? `<div class="sndbody"><a href="${url}" target="_blank" rel="noopener">${pic}</a></div>
+      <div class="uamiss" hidden>No ${esc(site.id)} sounding posted for ${cyc} yet. Try "older" or another site.</div>` : ""}
+    <div class="onote">Observed weather-balloon soundings plotted by SPC, from the ${near.length} launch sites nearest you. Tap the plot for full size · <a href="${dir}${site.id}.txt" target="_blank" rel="noopener">data table ↗</a> · <a href="${dir}" target="_blank" rel="noopener">all sites ↗</a></div>
+  </details>`;
+}
 $("#main").addEventListener("error", e => {
+  if (e.target.matches?.(".sndimg")) { const c = e.target.closest(".snd"); c.querySelector(".sndbody").hidden = true; c.querySelector(".uamiss").hidden = false; return; }
   if (!e.target.matches?.(".uaimg")) return;
   e.target.closest("a").hidden = true; e.target.closest(".ua").querySelector(".uamiss").hidden = false;
 }, true);
 
 $("#main").addEventListener("toggle", e => {
   const d = e.target;
+  if (d.matches?.(".snd")) { if (d.open !== sndOpen) { sndOpen = d.open; render(); } return; }
   if (d.matches?.(".ua")) { if (d.open !== uaOpen) { uaOpen = d.open; render(); } return; }
   if (!d.matches?.(".alert")) return;
   if (d.open) openAlerts.add(d.dataset.id); else openAlerts.delete(d.dataset.id);
