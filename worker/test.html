@@ -9,8 +9,10 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 Georgia, serif; padding: 16px; }
   input, button { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
   pre { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; white-space: pre-wrap; }
-  .w { display: inline-flex; gap: 14px; align-items: center; background: #1f2329; border-radius: 22px; padding: 14px 18px; margin: 12px 0; }
-  .w .t { font-size: 40px; } .w .e { font-size: 34px; } .w small { color: var(--muted); display: block; }
+  .c { width: 220px; background: #1b2033; border-radius: 22px; padding: 14px 16px; margin: 12px 0; font: 13px/1.35 system-ui, sans-serif; }
+  .c .top { display: flex; justify-content: space-between; } .c .t { font-size: 34px; } .c .e { font-size: 26px; }
+  .c small { color: var(--muted); display: block; } .c .g { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 10px; }
+  .c .cau { margin-top: 8px; background: #2a2a1c; border-radius: 10px; padding: 5px 9px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -27,11 +29,12 @@ async function run() {
   const res = await worker.fetch(new Request(`https://x/?lat=${lat}&lon=${lon}`), {}, { waitUntil() {} });
   const j = await res.json();
   document.getElementById("out").textContent = `${res.status} in ${Math.round(performance.now() - t0)} ms\n` + JSON.stringify(j, null, 2);
-  document.getElementById("mock").innerHTML = j.error ? "" : `<div class="w">
-    <span class="e">${j.emoji}</span><span class="t">${j.temp}°</span>
-    <span>${j.cond}<small>Dew ${j.dew}° · ${j.wind}${j.gust ? " G" + j.gust : ""}</small>
-      <small style="color:${j.feel.color || "inherit"}">${j.feel.text}</small></span>
-    <span style="color:${j.caution.color};font-size:26px" title="${j.caution.why}">${j.caution.icon}</span></div>`;
+  document.getElementById("mock").innerHTML = j.error ? "" : `<div class="c">
+    <div class="top"><div><span class="t">${j.temp}°</span><small>${j.cond} · ${j.place}</small><small>${j.hilo.text}</small></div><span class="e">${j.emoji}</span></div>
+    <div class="g"><span>Dew ${j.dew}°</span><span>${j.wind}${j.gust ? " G" + j.gust : ""}</span>
+      ${j.feel.text ? `<span style="color:${j.feel.color || "inherit"};grid-column:span 2">${j.feel.text}</span>` : ""}
+      ${j.pop.on ? `<span style="color:#7fb6ee;grid-column:span 2">💧 ${j.pop.text}</span>` : ""}</div>
+    ${j.caution.on ? `<div class="cau" style="color:${j.caution.color}">⚠ ${j.caution.why}</div>` : ""}</div>`;
 }
 document.getElementById("go").onclick = run;
 const q = new URLSearchParams(location.search);

@@ -3,6 +3,7 @@
 //   - current conditions from the nearest NWS station (falls back to the NWS hourly forecast)
 //   - "feel": wind chill when cold, NWS WBGT with the regional risk scale when warm
 //   - caution sign: any NWS warning or watch at the point, or SPC Marginal+ in days 1-3
+//   - high/low from the NWS max/min periods, and a precip chance only when it reaches 20% in 12 h
 // GET /?lat=30.27&lon=-97.74   (coordinates are rounded to 2 decimals, ~1 km)
 // Nothing is stored except a 10-minute cache of the answer per rounded location.
 
@@ -24,7 +25,7 @@ export default {
 
     let body;
     try { body = await build(lat, lon); }
-    catch (e) { return json({ error: String(e.message || e), temp: "", cond: "Unavailable", caution: { on: false, icon: "" } }, 502, 60); }
+    catch (e) { return json({ error: String(e.message || e), temp: "", cond: "Unavailable", hilo: { text: "" }, pop: { on: false, text: "" }, caution: { on: false, icon: "" } }, 502, 60); }
     const res = json(body, 200, CACHE_SECONDS);
     if (cache && ctx?.waitUntil) ctx.waitUntil(cache.put(key, res.clone()));
     return res;
@@ -67,6 +68,16 @@ function valueAt(prop, t) {
   }
   return null;
 }
+// the gridData period (max or min temperature) we're in now, or the next one
+function nextPeriod(prop, t) {
+  for (const v of prop?.values || []) {
+    const [s, d] = v.validTime.split("/"); const a = Date.parse(s), b = a + isoDur(d);
+    if (b > t && v.value != null) return { start: a, end: b, value: v.value };
+  }
+  return null;
+}
+const POP_MIN = 20;   // NWS doesn't mention precip below 20%, so neither does the widget
+const POP_HOURS = 12; // how far ahead "later" looks
 function iconCode(url) { try { return new URL(url).pathname.split("/")[4].split(",")[0]; } catch { return ""; } }
 const EMOJI = {
   skc: ["☀️", "🌙"], few: ["🌤️", "🌙"], sct: ["⛅", "🌙"], bkn: ["🌥️", "☁️"], ovc: ["☁️", "☁️"],
@@ -155,6 +166,30 @@ async function build(lat, lon) {
     feel = { type: "wbgt", value: r0(wb), label: WBGT_LEVELS[lv][0], color: WBGT_LEVELS[lv][1], text: `WBGT ${r0(wb)}° · ${WBGT_LEVELS[lv][0]}`, category: cat };
   }
 
+  // high/low: the NWS max/min periods we're in or the next ones (today's high + tonight's low by
+  // day, tonight's low + tomorrow's high by night); once a period has started, the current temp
+  // can push it (it's 87 at 3 PM, so the high is at least 87)
+  const mx = nextPeriod(g.maxTemperature, now), mn = nextPeriod(g.minTemperature, now);
+  let hi = mx ? cToF(mx.value) : null, lo = mn ? cToF(mn.value) : null;
+  if (hi != null && now >= mx.start && temp != null) hi = Math.max(hi, temp);
+  if (lo != null && now >= mn.start && temp != null) lo = Math.min(lo, temp);
+  const hiDay = mx && now < mx.start && fmt(mx.start, { weekday: "short" }) !== fmt(now, { weekday: "short" }) ? fmt(mx.start, { weekday: "short" }) : "";
+  const H = hi != null ? `H ${r0(hi)}°${hiDay ? " " + hiDay : ""}` : "", L = lo != null ? `L ${r0(lo)}°` : "";
+  const hilo = { hi: r0(hi) ?? "", lo: r0(lo) ?? "", hiDay, text: (mn && mx && mn.start < mx.start ? [L, H] : [H, L]).filter(Boolean).join(" · ") };
+
+  // precip chance: only when the hourly PoP reaches 20% in the next 12 hours; shows the peak
+  // chance, what kind (from the peak hour's wording) and when it first reaches 20%
+  const ahead = (hr.value?.properties?.periods || []).filter(h => Date.parse(h.endTime) > now).slice(0, POP_HOURS);
+  const pops = ahead.map(h => h.probabilityOfPrecipitation?.value ?? 0);
+  const peak = Math.max(0, ...pops);
+  let pop = { on: false, pct: "", kind: "", when: "", text: "" };
+  if (peak >= POP_MIN) {
+    const first = pops.findIndex(p => p >= POP_MIN), f = ahead[pops.indexOf(peak)].shortForecast || "";
+    const kind = /thunder|t-storm/i.test(f) ? "Storms" : /freezing|sleet|ice/i.test(f) ? "Ice" : /snow|flurr/i.test(f) ? "Snow" : /drizzle/i.test(f) ? "Drizzle" : "Rain";
+    const when = first === 0 ? "now" : fmt(Date.parse(ahead[first].startTime), { hour: "numeric" });
+    pop = { on: true, pct: peak, kind, when, text: `${kind} ${peak}%${first === 0 ? "" : " after " + when}` };
+  }
+
   // caution: warning > watch > SPC Marginal+ in days 1-3 (general thunder doesn't count)
   const alerts = (al.value?.features || []).map(a => a.properties.event || "");
   const warning = alerts.find(e => /Warning/i.test(e)), watch = alerts.find(e => /Watch/i.test(e));
@@ -175,7 +210,7 @@ async function build(lat, lon) {
     dew: r0(dew) ?? "",
     wind: windMph != null && !isNaN(windMph) ? (r0(windMph) === 0 ? "Calm" : `${windDir} ${r0(windMph)}`) : "",
     gust: gust != null && gust > (windMph || 0) + 3 ? r0(gust) : "",
-    feel, caution,
+    hilo, pop, feel, caution,
     place: rl.city ? `${rl.city}, ${rl.state}` : "",
     observed: fresh ? (station?.properties?.name || "") : "forecast",
     updated: fmt(now, { hour: "numeric", minute: "2-digit" }),

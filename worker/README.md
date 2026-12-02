@@ -10,6 +10,8 @@ GET https://wx-widget.<your-subdomain>.workers.dev/?lat=30.27&lon=-97.74
 {
   "temp": 73, "cond": "Clear", "icon": "skc", "daytime": false, "emoji": "🌙",
   "dew": 70, "wind": "WNW 10", "gust": 18,
+  "hilo":    { "hi": 79, "lo": 65, "hiDay": "", "text": "H 79° · L 65°" },
+  "pop":     { "on": true, "pct": 60, "kind": "Rain", "when": "4 PM", "text": "Rain 60% after 4 PM" },
   "feel":    { "type": "wbgt", "value": 84, "label": "Moderate", "color": "#f0a830", "text": "WBGT 84° · Moderate" },
   "caution": { "on": true, "icon": "⚠", "why": "Slight severe risk Mon", "color": "#f6f67f" },
   "place": "Port St. Lucie, FL", "observed": "Witham Field Airport", "updated": "9:22 PM",
@@ -20,6 +22,8 @@ GET https://wx-widget.<your-subdomain>.workers.dev/?lat=30.27&lon=-97.74
 - **temp / cond / icon / dew / wind / gust:** come from the nearest NWS station if its observation is under 2 hours old. Otherwise they come from the NWS hourly forecast, and `observed` says `"forecast"`. `gust` is blank unless gusts run at least 3 mph above the wind.
 - **icon:** the NWS icon code (`skc`, `few`, `sct`, `bkn`, `ovc`, `rain`, `rain_showers`, `tsra`, `snow`, `fog`, …), plus `daytime` so you can map it to your own icon set. `emoji` is a ready-made fallback.
 - **feel:** wind chill when it's 50°F or colder and at least 2° below the temperature. NWS WBGT with the regional risk color when it's warm enough to matter. Otherwise all fields are blank strings. `text` is ready to display.
+- **hilo:** NWS max/min temperature periods (daytime 7 AM–7 PM, overnight 7 PM–8 AM local), using the period you're in or the next one. By day it shows today's high, then tonight's low. By night it shows tonight's low, then tomorrow's high, with `hiDay` (e.g. `Thu`) when that high is for a later date. Once a period has started, the current temperature can push it: if it's 87° during a forecast high of 84, the high shows 87.
+- **pop:** only on when the NWS hourly precip chance reaches 20% within the next 12 hours (NWS doesn't mention precip below 20%). `pct` is the peak hourly chance in that window, and `kind` (Rain / Drizzle / Snow / Ice / Storms) comes from the peak hour's wording. `when` is the first hour it reaches 20%, or `now`. When it's off, every field is blank. Note that the peak hourly chance isn't the same as the 12-hour PoP in the text forecast.
 - **caution:** turns on for any NWS warning or watch at your location, or SPC Marginal or higher for your location in days 1–3. General thunder doesn't count. Priority is warning (red), then watch (orange), then SPC (the risk color). `icon` is `⚠` when on and blank when off, so you can just display it.
 - **Privacy:** coordinates are rounded to 2 decimals (~1 km). The only thing kept is a 10-minute cache of the answer per rounded location.
 
@@ -55,6 +59,8 @@ To check changes before deploying, open `worker/test.html` through the local pre
    | Dew point | `Dew $wg(gv(wx), json, ".dew")$°` |
    | Wind | `$wg(gv(wx), json, ".wind")$` |
    | Gust (blank when none) | `$if(wg(gv(wx), json, ".gust")="", "", "G" + wg(gv(wx), json, ".gust"))$` |
+   | High / low | `$wg(gv(wx), json, ".hilo.text")$` |
+   | Precip chance (blank when under 20%) | `$wg(gv(wx), json, ".pop.text")$` |
    | Wind chill / WBGT text | `$wg(gv(wx), json, ".feel.text")$` |
    | WBGT color (as a paint color) | `$wg(gv(wx), json, ".feel.color")$` |
    | Caution sign | `$wg(gv(wx), json, ".caution.icon")$` |
@@ -65,4 +71,4 @@ To check changes before deploying, open `worker/test.html` through the local pre
 4. **Tap action:** set **Touch → Open link** to `$wg(gv(wx), json, ".link")$` to open the full forecast for where you are.
 5. **Refresh:** KWGT re-fetches web data on its own update interval (set in its settings). 15–30 minutes is plenty, since the Worker caches each answer for 10 minutes anyway.
 
-Tip: for a field that should disappear when blank (gust, feel, caution), set the layer's **Visible** to something like `$if(wg(gv(wx), json, ".caution.icon")="", REMOVE, ALWAYS)$`.
+Tip: for a field that should disappear when blank (gust, feel, pop, caution), set the layer's **Visible** to something like `$if(wg(gv(wx), json, ".caution.icon")="", REMOVE, ALWAYS)$`.
