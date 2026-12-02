@@ -25,8 +25,9 @@ SOFT = "#FFAEB6CC"        # conditions, high/low
 MID = "#FFD4D9E8"         # dew / wind
 MUTED = "#FF9AA3B8"       # bottom line when it's just sunrise/sunset
 RAIN = "#FF7FB6EE"
-FONT = "kfile://org.kustom.provider/fonts/Roboto-Regular.ttf"
-FONT_LIGHT = "kfile://org.kustom.provider/fonts/Roboto-Light.ttf"
+# No font files: KWGT's built-in default font is used, so the preset references nothing outside itself.
+FONT = None
+FONT_LIGHT = None
 
 
 def W(frac):
@@ -47,7 +48,9 @@ def bind(module, **formulas):
 
 def text(expr, size, color, title, font=FONT, width=None, **extra):
     m = {"internal_type": "TextModule", "internal_title": title, "text_expression": expr,
-         "text_family": font, "text_size": 30, "paint_color": color, **extra}
+         "text_size": 30, "paint_color": color, **extra}
+    if font:
+        m["text_family"] = font
     f = {"text_size": W(size)}
     if width:  # one line, cut off with … if it's too long
         m.update(text_size_type="FIXED_WIDTH", text_lines=1, text_width=300)
@@ -103,8 +106,10 @@ background = bind({"internal_type": "ShapeModule", "internal_title": "Card", "sh
 preset = {
     "preset_info": {
         "title": "Weather card", "description": "NWS weather for where you are, from wx-widget",
-        "author": "hayden1234g", "id": str(uuid.uuid4()), "version": 17, "release": 382621115,
-        "width": 0, "height": 0, "features": "LOCATION DOWNLOAD", "pflags": 0, "locked": False,
+        # no width/height on purpose: the card is resizable (sizes come from si(rwidth)), and
+        # KWGT reads a missing size from the landscape thumbnail, which is why both thumbs ship
+        "author": "hayden1234g", "id": str(uuid.uuid4()), "version": 13, "release": 382621115,
+        "features": "LOCATION DOWNLOAD", "pflags": 0, "locked": False,
         "ts": int(time.time() * 1000),
     },
     "preset_root": {
@@ -120,6 +125,34 @@ preset = {
     },
 }
 
+def thumbnail(w, h):
+    """A preview of the card as a real JPEG (KWGT's picker and its size lookup read these entries)."""
+    from io import BytesIO
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (w, h), "#2f3542")
+    d = ImageDraw.Draw(img)
+    s = min(w, h) * 0.9
+    x0, y0 = (w - s) / 2, (h - s) / 2
+    rgb = lambda c: "#" + c[3:]
+    d.rounded_rectangle([x0, y0, x0 + s, y0 + s], radius=s * 0.11, fill=rgb(BG))
+    try:
+        big, small = ImageFont.truetype("arial.ttf", int(s * 0.22)), ImageFont.truetype("arial.ttf", int(s * 0.062))
+    except OSError:
+        big = small = ImageFont.load_default()
+    d.text((x0 + s * 0.075, y0 + s * 0.055), "73°", fill=rgb(WHITE), font=big)
+    for i, (t, c) in enumerate([("Clear · Austin, TX", SOFT), ("H 79° · L 65°", SOFT)]):
+        d.text((x0 + s * 0.075, y0 + s * (0.33 + i * 0.08)), t, fill=rgb(c), font=small)
+    d.text((x0 + s * 0.075, y0 + s * 0.52), "Dew 59° · SSE 10 G22", fill=rgb(MID), font=small)
+    py = y0 + s * (1 - 0.065 - 0.12)
+    d.rounded_rectangle([x0 + s * 0.07, py, x0 + s * 0.93, py + s * 0.12], radius=s * 0.06, fill=rgb(PILL))
+    d.text((x0 + s * 0.11, py + s * 0.03), "Sunset 5:31 PM", fill=rgb(MUTED), font=small)
+    out = BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return out.getvalue()
+
+
 with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("preset.json", json.dumps(preset, ensure_ascii=False, indent=1))
+    z.writestr("preset_thumb_portrait.jpg", thumbnail(1024, 1024))
+    z.writestr("preset_thumb_landscape.jpg", thumbnail(1024, 1024))
 print(f"wrote {OUT} ({OUT.stat().st_size} bytes)")
