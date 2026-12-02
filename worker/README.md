@@ -12,6 +12,8 @@ GET https://wx-widget.<your-subdomain>.workers.dev/?lat=30.27&lon=-97.74
   "dew": 70, "wind": "WNW 10", "gust": 18,
   "hilo":    { "hi": 79, "lo": 65, "hiDay": "", "text": "H 79° · L 65°" },
   "pop":     { "on": true, "pct": 60, "kind": "Rain", "when": "4 PM", "text": "Rain 60% after 4 PM" },
+  "bottom":  { "kind": "pop", "icon": "💧", "text": "Rain 60% after 4 PM", "color": "#7fb6ee" },
+  "popRow":  "",
   "feel":    { "type": "wbgt", "value": 84, "label": "Moderate", "color": "#f0a830", "text": "WBGT 84° · Moderate" },
   "caution": { "on": true, "icon": "⚠", "why": "Slight severe risk Mon", "color": "#f6f67f" },
   "place": "Port St. Lucie, FL", "observed": "Witham Field Airport", "updated": "9:22 PM",
@@ -24,6 +26,8 @@ GET https://wx-widget.<your-subdomain>.workers.dev/?lat=30.27&lon=-97.74
 - **feel:** wind chill when it's 50°F or colder and at least 2° below the temperature. NWS WBGT with the regional risk color when it's warm enough to matter. Otherwise all fields are blank strings. `text` is ready to display.
 - **hilo:** NWS max/min temperature periods (daytime 7 AM–7 PM, overnight 7 PM–8 AM local), using the period you're in or the next one. By day it shows today's high, then tonight's low. By night it shows tonight's low, then tomorrow's high, with `hiDay` (e.g. `Thu`) when that high is for a later date. Once a period has started, the current temperature can push it: if it's 87° during a forecast high of 84, the high shows 87.
 - **pop:** only on when the NWS hourly precip chance reaches 20% within the next 12 hours (NWS doesn't mention precip below 20%). `pct` is the peak hourly chance in that window, and `kind` (Rain / Drizzle / Snow / Ice / Storms) comes from the peak hour's wording. `when` is the first hour it reaches 20%, or `now`. When it's off, every field is blank. Note that the peak hourly chance isn't the same as the 12-hour PoP in the text forecast.
+- **bottom:** the card's bottom line, always the single most relevant thing. Priority: warning, then watch, then SPC risk (all from `caution`), then precip (`pop`), and otherwise the next sunrise or sunset (`🌅 Sunrise 7:14 AM` / `🌇 Sunset 5:31 PM`, computed locally to about a minute). `kind` is `caution`, `pop` or `sun`. `color` is blank for sun, so use the card's muted text color.
+- **popRow:** the precip text for the card's middle, filled only when precip is likely but the bottom line is busy with a caution. That way precip is never shown twice and never hidden.
 - **caution:** turns on for any NWS warning or watch at your location, or SPC Marginal or higher for your location in days 1–3. General thunder doesn't count. Priority is warning (red), then watch (orange), then SPC (the risk color). `icon` is `⚠` when on and blank when off, so you can just display it.
 - **Privacy:** coordinates are rounded to 2 decimals (~1 km). The only thing kept is a 10-minute cache of the answer per rounded location.
 
@@ -61,6 +65,9 @@ To check changes before deploying, open `worker/test.html` through the local pre
    | Gust (blank when none) | `$if(wg(gv(wx), json, ".gust")="", "", "G" + wg(gv(wx), json, ".gust"))$` |
    | High / low | `$wg(gv(wx), json, ".hilo.text")$` |
    | Precip chance (blank when under 20%) | `$wg(gv(wx), json, ".pop.text")$` |
+   | Card bottom line (icon + text) | `$wg(gv(wx), json, ".bottom.icon")$ $wg(gv(wx), json, ".bottom.text")$` |
+   | Bottom line color (blank = muted) | `$wg(gv(wx), json, ".bottom.color")$` |
+   | Precip row in the middle (card) | `$wg(gv(wx), json, ".popRow")$` |
    | Wind chill / WBGT text | `$wg(gv(wx), json, ".feel.text")$` |
    | WBGT color (as a paint color) | `$wg(gv(wx), json, ".feel.color")$` |
    | Caution sign | `$wg(gv(wx), json, ".caution.icon")$` |

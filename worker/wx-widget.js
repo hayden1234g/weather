@@ -4,6 +4,7 @@
 //   - "feel": wind chill when cold, NWS WBGT with the regional risk scale when warm
 //   - caution sign: any NWS warning or watch at the point, or SPC Marginal+ in days 1-3
 //   - high/low from the NWS max/min periods, and a precip chance only when it reaches 20% in 12 h
+//   - a bottom line with the most relevant thing: warning > watch > SPC > precip > next sunrise/sunset
 // GET /?lat=30.27&lon=-97.74   (coordinates are rounded to 2 decimals, ~1 km)
 // Nothing is stored except a 10-minute cache of the answer per rounded location.
 
@@ -25,7 +26,7 @@ export default {
 
     let body;
     try { body = await build(lat, lon); }
-    catch (e) { return json({ error: String(e.message || e), temp: "", cond: "Unavailable", hilo: { text: "" }, pop: { on: false, text: "" }, caution: { on: false, icon: "" } }, 502, 60); }
+    catch (e) { return json({ error: String(e.message || e), temp: "", cond: "Unavailable", hilo: { text: "" }, pop: { on: false, text: "" }, popRow: "", bottom: { kind: "", icon: "", text: "" }, caution: { on: false, icon: "" } }, 502, 60); }
     const res = json(body, 200, CACHE_SECONDS);
     if (cache && ctx?.waitUntil) ctx.waitUntil(cache.put(key, res.clone()));
     return res;
@@ -75,6 +76,22 @@ function nextPeriod(prop, t) {
     if (b > t && v.value != null) return { start: a, end: b, value: v.value };
   }
   return null;
+}
+// sunrise/sunset (the suncalc algorithm, ~1 minute accuracy; null in polar day/night)
+const RAD = Math.PI / 180, OBLIQ = RAD * 23.4397;
+function sunTimes(t, lat, lon) {
+  const d = t / 864e5 - 0.5 + 2440588 - 2451545, lw = RAD * -lon, phi = RAD * lat;
+  const n = Math.round(d - 0.0009 - lw / (2 * Math.PI));
+  const ds = 0.0009 + lw / (2 * Math.PI) + n;
+  const M = RAD * (357.5291 + 0.98560028 * ds);
+  const L = M + RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) + RAD * 102.9372 + Math.PI;
+  const dec = Math.asin(Math.sin(OBLIQ) * Math.sin(L));
+  const transit = a => 2451545 + a + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+  const w = Math.acos((Math.sin(-0.833 * RAD) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec)));
+  if (isNaN(w)) return null;
+  const noon = transit(ds), set = transit(0.0009 + (w + lw) / (2 * Math.PI) + n);
+  const ms = j => (j + 0.5 - 2440588) * 864e5;
+  return { rise: ms(noon - (set - noon)), set: ms(set) };
 }
 const POP_MIN = 20;   // NWS doesn't mention precip below 20%, so neither does the widget
 const POP_HOURS = 12; // how far ahead "later" looks
@@ -204,13 +221,27 @@ async function build(lat, lon) {
     caution = { on: true, icon: "⚠", why: `${name} severe risk ${when}`, color };
   }
 
+  // bottom line: the one most relevant thing, ranked warning > watch > SPC risk > precip,
+  // otherwise the next sunrise or sunset
+  let bottom;
+  if (caution.on) bottom = { kind: "caution", icon: "⚠", text: caution.why, color: caution.color };
+  else if (pop.on) bottom = { kind: "pop", icon: { Snow: "❄", Ice: "🧊", Storms: "⚡" }[pop.kind] || "💧", text: pop.text, color: "#7fb6ee" };
+  else {
+    const sun = [sunTimes(now, lat, lon), sunTimes(now + 864e5, lat, lon)].filter(Boolean)
+      .flatMap(s => [["Sunrise", s.rise, "🌅"], ["Sunset", s.set, "🌇"]]).filter(e => e[1] > now).sort((a, b) => a[1] - b[1])[0];
+    bottom = sun ? { kind: "sun", icon: sun[2], text: `${sun[0]} ${fmt(sun[1], { hour: "numeric", minute: "2-digit" })}`, color: "" }
+      : { kind: "", icon: "", text: "", color: "" };
+  }
+
   return {
     temp: r0(temp) ?? "", cond: (fresh && o.textDescription) || hour?.shortForecast || "",
     icon: code, daytime: day, emoji: emojiFor(code, day),
     dew: r0(dew) ?? "",
     wind: windMph != null && !isNaN(windMph) ? (r0(windMph) === 0 ? "Calm" : `${windDir} ${r0(windMph)}`) : "",
     gust: gust != null && gust > (windMph || 0) + 3 ? r0(gust) : "",
-    hilo, pop, feel, caution,
+    hilo, pop, feel, caution, bottom,
+    // precip for the card's middle grid only when the bottom line isn't already showing it
+    popRow: pop.on && bottom.kind !== "pop" ? pop.text : "",
     place: rl.city ? `${rl.city}, ${rl.state}` : "",
     observed: fresh ? (station?.properties?.name || "") : "forecast",
     updated: fmt(now, { hour: "numeric", minute: "2-digit" }),
