@@ -3,7 +3,7 @@
 `wx-widget.js` takes your phone's location and returns one small JSON with exactly what the widget shows. It uses the same NWS/SPC sources and rules as the site.
 
 ```
-GET https://wx-widget.<your-subdomain>.workers.dev/?lat=30.27&lon=-97.74
+GET https://wx-widget.hayden1234g.workers.dev/?lat=30.27&lon=-97.74
 ```
 
 ```json
