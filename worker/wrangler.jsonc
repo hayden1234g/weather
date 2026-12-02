@@ -1,9 +1,0 @@
-// Cloudflare Workers Builds deploys this folder on every push to main that touches worker/.
-// Dashboard: wx-widget > Settings > Build: repo hayden1234g/weather, branch main,
-// root directory "worker", deploy command "npx wrangler deploy", watch path "worker/*".
-{
-  "name": "wx-widget",
-  "main": "wx-widget.js",
-  "compatibility_date": "2025-09-01",
-  "workers_dev": true
-}

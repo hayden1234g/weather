@@ -38,7 +38,7 @@ GET https://wx-widget.hayden1234g.workers.dev/?lat=30.27&lon=-97.74
 3. Click **Edit code**, delete everything, paste in the contents of `wx-widget.js`, and click **Deploy**.
 4. Open `https://wx-widget.<your-subdomain>.workers.dev/?lat=30.27&lon=-97.74`. You should see the JSON above.
 
-**Auto-deploy from GitHub (set up once):** in the Worker, go to **Settings → Build → Connect** and pick GitHub, repo `hayden1234g/weather`, branch `main`. Set **Root directory** to `worker`, leave the build command empty, and keep the deploy command `npx wrangler deploy`. Under **Build watch paths**, include `worker/*` so site-only pushes don't redeploy. `wrangler.jsonc` in this folder names the Worker and its entry file. After that, every push to main that changes `worker/` redeploys on its own, and the code in the repo replaces whatever was pasted in the dashboard.
+**Auto-deploy from GitHub (set up once):** in the Worker, go to **Settings → Build → Connect** and pick GitHub, repo `hayden1234g/weather`, branch `main`. Leave **Root directory** blank (the repo root), leave the build command empty, and keep the deploy command `npx wrangler deploy`. Under **Build watch paths**, include `worker/*` so site-only pushes don't redeploy. `wrangler.jsonc` at the repo root names the Worker and its entry file. After that, every push to main that changes `worker/` redeploys on its own, and the code in the repo replaces whatever was pasted in the dashboard.
 
 Without the GitHub link, if the site's rules change later (e.g. WBGT regions), paste the updated file in again. The free plan allows 100,000 requests a day, far more than one widget uses.
 

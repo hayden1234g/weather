@@ -1,0 +1,10 @@
+// Cloudflare Workers Builds deploys the KWGT widget API (worker/wx-widget.js) from this repo.
+// Only the script is deployed, never the website: there's no "assets" entry on purpose.
+// Dashboard: wx-widget > Settings > Build: repo hayden1234g/weather, branch main,
+// root directory blank (repo root), deploy command "npx wrangler deploy", watch path "worker/*".
+{
+  "name": "wx-widget",
+  "main": "worker/wx-widget.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true
+}
