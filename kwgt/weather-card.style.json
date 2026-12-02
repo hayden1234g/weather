@@ -1,0 +1,39 @@
+{
+  "colors": {
+    "card": "#E61B2033",
+    "pill": "#FF262C44",
+    "temp": "#FFF3F5FB",
+    "soft": "#FFAEB6CC",
+    "detail": "#FFD4D9E8",
+    "rain": "#FF7FB6EE",
+    "muted": "#FF9AA3B8"
+  },
+  "size": {
+    "temp": 0.28,
+    "line": 0.076,
+    "icon": 0.18,
+    "pill_text": 0.07,
+    "pill_height": 0.145,
+    "corner": 0.11,
+    "margin_x": 0.075,
+    "margin_top": 0.05,
+    "margin_bottom": 0.065,
+    "gap_above_pill": 0.04
+  },
+  "show": {
+    "icon": 1,
+    "place": 1,
+    "hilo": 1,
+    "dew_wind": 1,
+    "feel": 1,
+    "precip": 1,
+    "pill": 1
+  },
+  "text": {
+    "dew_label": "Dew"
+  },
+  "spare": {
+    "top": { "path": "", "prefix": "", "color": "#FFAEB6CC" },
+    "bottom": { "path": "", "prefix": "", "color": "#FFD4D9E8" }
+  }
+}
