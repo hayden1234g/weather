@@ -156,9 +156,13 @@ async function build(lat, lon) {
   ]);
   const hour = (hr.value?.properties?.periods || []).find(h => Date.parse(h.endTime) > now);
   const g = grid.value?.properties || {};
-  const station = st.value?.features?.[0];
-  const o = station ? (await get(`${station.id}/observations/latest`, 1).catch(() => null))?.properties : null;
-  const fresh = o && o.temperature?.value != null && now - Date.parse(o.timestamp) < 2 * 3600e3;
+  // nearest station with a temperature under 2 hours old (the closest one sometimes stops reporting)
+  let station = null, o = null;
+  for (const s of (st.value?.features || []).slice(0, 3)) {
+    const p = (await get(`${s.id}/observations/latest`, 1).catch(() => null))?.properties;
+    if (p && p.temperature?.value != null && now - Date.parse(p.timestamp) < 2 * 3600e3) { station = s; o = p; break; }
+  }
+  const fresh = !!o;
 
   const temp = fresh ? cToF(o.temperature.value) : hour?.temperature;
   const dew = fresh && o.dewpoint?.value != null ? cToF(o.dewpoint.value) : cToF(hour?.dewpoint?.value);
