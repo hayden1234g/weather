@@ -243,6 +243,7 @@
   .sndcrop img { display: block; max-width: none; }
   .afdwho { padding: 8px 14px 0; font-size: 14px; }
   .afdbody { padding: 4px 14px 8px; }
+  .afdsig { font-size: 13px; }
   .afdsec { border-top: 1px solid var(--line); padding: 8px 0; }
   .afdsec:first-child { border-top: 0; }
   .afdsec summary { cursor: pointer; font-weight: 600; font-size: 14px; }
@@ -1283,7 +1284,10 @@ function afdParse(t) {
     if (/^(&&|\$\$)\s*$/.test(l)) { cur = null; continue; }
     if (cur) cur.lines.push(l);
   }
-  return { office: head[0] || "", issued: head[1] || "", secs: secs.filter(x => x.lines.join("").trim()) };
+  // who wrote it: after the last $$ each office signs per section ("SHORT TERM...17", "AVIATION...Prater")
+  const sig = lines.slice(lines.map(l => l.trim()).lastIndexOf("$$") + 1)
+    .map(l => l.match(/^([A-Z][A-Z0-9 /&-]*?)\s*\.{2,}\s*(\S.*?)\s*$/)).filter(Boolean).map(m => ({ part: m[1].trim(), who: m[2] }));
+  return { office: head[0] || "", issued: head[1] || "", secs: secs.filter(x => x.lines.join("").trim()), sig };
 }
 function afdBlock(lines) {
   const out = []; let para = [];
@@ -1304,6 +1308,7 @@ function afdBlock(lines) {
   flush();
   return out.join("");
 }
+const afdWho = w => /^\d+$/.test(w) ? `forecaster #${esc(w)}` : esc(w);
 function afdCard() {
   if (!loc || !data?.wfo) return "";
   const item = afd.wfo === data.wfo ? afd.list?.[afd.back] : null;
@@ -1315,12 +1320,14 @@ function afdCard() {
     : !P ? `<div class="uamiss">${afd.busy ? "Loading the discussion…" : "No discussion found."}</div>`
     : `<div class="afdbody">${P.secs.map((x, i) => {
         const [title, sub] = x.title.split(/\s+(?=[(/])/, 2);
+        const by = P.sig.find(g => x.title.toUpperCase().startsWith(g.part));
         const on = afd.secs ? afd.secs.has(x.title) : i === keyIdx;
-        return `<details class="afdsec" data-t="${esc(x.title)}" ${on ? "open" : ""}><summary>${esc(title)}${sub ? ` <span class="k">${esc(sub.replace(/^\/|\/$/g, ""))}</span>` : ""}</summary>${afdBlock(x.lines)}</details>`;
+        return `<details class="afdsec" data-t="${esc(x.title)}" ${on ? "open" : ""}><summary>${esc(title)}${sub ? ` <span class="k">${esc(sub.replace(/^\/|\/$/g, ""))}</span>` : ""}${by ? ` <span class="k">· ${afdWho(by.who)}</span>` : ""}</summary>${afdBlock(x.lines)}</details>`;
       }).join("")}</div>`;
   return `<details class="card ua afd" ${afd.open ? "open" : ""}>
     <summary><h2>Forecast discussion <span>· ${esc(data.wfo)}${when ? " · " + esc(when) : ""} ▾</span></h2></summary>
-    ${afd.open ? `${P ? `<div class="afdwho"><b>${esc(P.office.replace(/^National Weather Service\s*/i, "NWS "))}</b> <span class="k">· ${esc(P.issued)}</span></div>` : ""}
+    ${afd.open ? `${P ? `<div class="afdwho"><b>${esc(P.office.replace(/^National Weather Service\s*/i, "NWS "))}</b> <span class="k">· ${esc(P.issued)}</span></div>
+      ${P.sig.length ? `<div class="afdwho afdsig">Written by ${P.sig.map(g => `<span class="k">${esc(g.part.toLowerCase())}</span> <b>${afdWho(g.who)}</b>`).join(" · ")}</div>` : ""}` : ""}
     <div class="uanav"><button data-afdback="1" ${afd.list && afd.back >= afd.list.length - 1 ? "disabled" : ""}>◀ older</button><span>${esc(when || "latest")}</span><button data-afdback="-1" ${afd.back ? "" : "disabled"}>newer ▶</button></div>
     ${body}` : ""}
     <div class="onote">The forecasters' own write-up of their reasoning, from the NWS office that covers you. Tap a section to open it · <a href="https://forecast.weather.gov/product.php?site=${esc(data.wfo)}&issuedby=${esc(data.wfo)}&product=AFD" target="_blank" rel="noopener">on weather.gov ↗</a></div>
