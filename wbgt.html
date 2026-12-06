@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Heat Stress (WBGT)</title>
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="description" content="What wet bulb globe temperature means, why it beats the heat index, and the regional risk scale.">
 <meta name="theme-color" content="#121418">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌡</text></svg>">
@@ -131,5 +132,6 @@
   </ul>
   <p><a class="back" href="./">← Back to the forecast</a></p>
 </div>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body>
 </html>
