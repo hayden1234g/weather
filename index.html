@@ -241,6 +241,15 @@
   .sndwho .k { font-size: 13px; }
   .sndcrop { position: relative; overflow: hidden; background: #fff; }
   .sndcrop img { display: block; max-width: none; }
+  .afdwho { padding: 8px 14px 0; font-size: 14px; }
+  .afdbody { padding: 4px 14px 8px; }
+  .afdsec { border-top: 1px solid var(--line); padding: 8px 0; }
+  .afdsec:first-child { border-top: 0; }
+  .afdsec summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  .afdsec .k { font-weight: 400; }
+  .afdsec p, .afdsec li { font-size: 14px; line-height: 1.45; margin: 6px 0; overflow-wrap: anywhere; }
+  .afdsec ul { margin: 6px 0; padding-left: 18px; }
+  .afdsec pre { font-size: 11px; overflow-x: auto; max-width: 100%; margin: 6px 0; }
 
   .msg { text-align: center; color: var(--muted); padding: 60px 16px; }
   .msg .big { font-size: 48px; }
@@ -883,7 +892,7 @@ async function load(l, { quiet = false } = {}) {
       grid: grid.value?.properties || null,
       alerts: al.value?.features || [],
       obs: obs?.properties || null, obsStation: obs?.stationName || "", obsHist: obs?.hist || [],
-      outlooks: prevOutlooks,
+      outlooks: prevOutlooks, wfo: P.cwa || P.gridId || "",
     };
     store.set("wx.last", loc);
     store.set("wx.cache", data);
@@ -1026,7 +1035,8 @@ function render(staleNote) {
     </section>
     <div id="radarSlot"></div>
     ${uaCard()}
-    ${sndCard()}`;
+    ${sndCard()}
+    ${afdCard()}`;
   $("#refresh").onclick = () => load(loc);
   const tk = topKind(d.alerts);
   document.title = tk === "warning" ? "🚨 Weather" : tk === "watch" ? "⚠️ Weather" : "Weather";
@@ -1102,6 +1112,8 @@ $("#main").addEventListener("click", e => {
   const ua = e.target.closest("[data-ua]"), ub = e.target.closest("[data-uaback]");
   if (ua) { uaLevel = ua.dataset.ua; store.set("wx.uaLevel", uaLevel); render(); return; }
   if (ub) { uaBack = Math.max(0, uaBack + +ub.dataset.uaback); render(); return; }
+  const ab = e.target.closest("[data-afdback]");
+  if (ab) { afd.back = Math.max(0, afd.back + +ab.dataset.afdback); afdLoad(); return; }
   const ss = e.target.closest("[data-snds]"), sb = e.target.closest("[data-sndback]"), sv = e.target.closest("[data-sndview]");
   if (ss) { sndSite = ss.dataset.snds; render(); return; }
   if (sb) { sndBack = Math.max(0, sndBack + +sb.dataset.sndback); render(); return; }
@@ -1245,6 +1257,76 @@ function sndCard() {
     <div class="onote">Observed weather-balloon soundings plotted by SPC, from the ${near.length} launch sites nearest you. Tap the plot for full size · <a href="${dir}${site.id}.txt" target="_blank" rel="noopener">data table ↗</a> · <a href="${dir}" target="_blank" rel="noopener">all sites ↗</a></div>
   </details>`;
 }
+// ---- Area Forecast Discussion from the local NWS office (api.weather.gov), loaded when the card opens
+const afd = { open: false, back: 0, secs: null, wfo: null, list: null, text: {}, err: null, busy: false };
+async function afdLoad() {
+  const wfo = data?.wfo;
+  if (!wfo || !afd.open) return;
+  if (afd.wfo !== wfo) Object.assign(afd, { wfo, list: null, text: {}, back: 0 });
+  afd.err = null; afd.busy = true; render();
+  try {
+    if (!afd.list) afd.list = (await getJSON(`https://api.weather.gov/products/types/AFD/locations/${wfo}`, 1))["@graph"] || [];
+    afd.back = Math.min(afd.back, Math.max(0, afd.list.length - 1));
+    const item = afd.list[afd.back];
+    if (item && !afd.text[item.id]) afd.text[item.id] = (await getJSON(`https://api.weather.gov/products/${item.id}`, 1)).productText || "";
+  } catch (e) { afd.err = e.message || "Couldn't load the discussion."; }
+  afd.busy = false; render();
+}
+function afdParse(t) {
+  const lines = t.replace(/\r/g, "").split("\n");
+  const start = lines.findIndex(l => /^Area Forecast Discussion/i.test(l));
+  const head = lines.slice(start + 1, start + 3).map(l => l.trim());
+  const secs = []; let cur = null;
+  for (const l of lines.slice(start + 3)) {
+    const m = l.match(/^\.([A-Z][^.]*?)\s*\.\.\.\s*(.*)$/);
+    if (m) { cur = { title: m[1].trim(), lines: m[2] ? [m[2]] : [] }; secs.push(cur); continue; }
+    if (/^(&&|\$\$)\s*$/.test(l)) { cur = null; continue; }
+    if (cur) cur.lines.push(l);
+  }
+  return { office: head[0] || "", issued: head[1] || "", secs: secs.filter(x => x.lines.join("").trim()) };
+}
+function afdBlock(lines) {
+  const out = []; let para = [];
+  const flush = () => {
+    if (!para.length) return;
+    const raw = para; para = [];
+    if (raw.filter(l => /\S {3,}\S/.test(l)).length >= 2) { out.push(`<pre>${esc(raw.join("\n"))}</pre>`); return; }
+    const bullets = [];
+    let text = "";
+    for (const l of raw) {
+      const b = l.match(/^\s*(?:[-*\u2022]|\d+[.)])\s+(.*)/);
+      if (b) bullets.push(b[1]); else if (bullets.length) bullets[bullets.length - 1] += " " + l.trim(); else text += " " + l.trim();
+    }
+    if (text.trim()) out.push(`<p>${esc(text.trim())}</p>`);
+    if (bullets.length) out.push(`<ul>${bullets.map(b => `<li>${esc(b)}</li>`).join("")}</ul>`);
+  };
+  for (const l of lines) { if (l.trim()) para.push(l); else flush(); }
+  flush();
+  return out.join("");
+}
+function afdCard() {
+  if (!loc || !data?.wfo) return "";
+  const item = afd.wfo === data.wfo ? afd.list?.[afd.back] : null;
+  const text = item ? afd.text[item.id] : null;
+  const P = text ? afdParse(text) : null;
+  const when = item ? fmt(Date.parse(item.issuanceTime), { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+  const keyIdx = P ? Math.max(0, P.secs.findIndex(x => /KEY MESSAGE|SYNOPSIS|DISCUSSION/i.test(x.title))) : 0;
+  const body = !afd.open ? "" : afd.err ? `<div class="uamiss">${esc(afd.err)}</div>`
+    : !P ? `<div class="uamiss">${afd.busy ? "Loading the discussion…" : "No discussion found."}</div>`
+    : `<div class="afdbody">${P.secs.map((x, i) => {
+        const [title, sub] = x.title.split(/\s+(?=[(/])/, 2);
+        const on = afd.secs ? afd.secs.has(x.title) : i === keyIdx;
+        return `<details class="afdsec" data-t="${esc(x.title)}" ${on ? "open" : ""}><summary>${esc(title)}${sub ? ` <span class="k">${esc(sub.replace(/^\/|\/$/g, ""))}</span>` : ""}</summary>${afdBlock(x.lines)}</details>`;
+      }).join("")}</div>`;
+  return `<details class="card ua afd" ${afd.open ? "open" : ""}>
+    <summary><h2>Forecast discussion <span>· ${esc(data.wfo)}${when ? " · " + esc(when) : ""} ▾</span></h2></summary>
+    ${afd.open ? `${P ? `<div class="afdwho"><b>${esc(P.office.replace(/^National Weather Service\s*/i, "NWS "))}</b> <span class="k">· ${esc(P.issued)}</span></div>` : ""}
+    <div class="uanav"><button data-afdback="1" ${afd.list && afd.back >= afd.list.length - 1 ? "disabled" : ""}>◀ older</button><span>${esc(when || "latest")}</span><button data-afdback="-1" ${afd.back ? "" : "disabled"}>newer ▶</button></div>
+    ${body}` : ""}
+    <div class="onote">The forecasters' own write-up of their reasoning, from the NWS office that covers you. Tap a section to open it · <a href="https://forecast.weather.gov/product.php?site=${esc(data.wfo)}&issuedby=${esc(data.wfo)}&product=AFD" target="_blank" rel="noopener">on weather.gov ↗</a></div>
+  </details>`;
+}
+
 $("#main").addEventListener("error", e => {
   if (e.target.matches?.(".sndimg")) { const c = e.target.closest(".snd"); c.querySelector(".sndbody").hidden = true; c.querySelector(".uamiss").hidden = false; return; }
   if (!e.target.matches?.(".uaimg")) return;
@@ -1253,6 +1335,12 @@ $("#main").addEventListener("error", e => {
 
 $("#main").addEventListener("toggle", e => {
   const d = e.target;
+  if (d.matches?.(".afdsec")) {
+    if (!afd.secs) afd.secs = new Set([...d.closest(".afd").querySelectorAll(".afdsec[open]")].map(x => x.dataset.t));
+    if (d.open) afd.secs.add(d.dataset.t); else afd.secs.delete(d.dataset.t);
+    return;
+  }
+  if (d.matches?.(".afd")) { if (d.open !== afd.open) { afd.open = d.open; render(); if (d.open) afdLoad(); } return; }
   if (d.matches?.(".snd")) { if (d.open !== sndOpen) { sndOpen = d.open; render(); } return; }
   if (d.matches?.(".ua")) { if (d.open !== uaOpen) { uaOpen = d.open; render(); } return; }
   if (!d.matches?.(".alert")) return;
