@@ -244,6 +244,7 @@
   .afdwho { padding: 8px 14px 0; font-size: 14px; }
   .afdbody { padding: 4px 14px 8px; }
   .afdsig { font-size: 13px; }
+  .afdname { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; }
   .afdsec { border-top: 1px solid var(--line); padding: 8px 0; }
   .afdsec:first-child { border-top: 0; }
   .afdsec summary { cursor: pointer; font-weight: 600; font-size: 14px; }
@@ -1115,6 +1116,20 @@ $("#main").addEventListener("click", e => {
   if (ub) { uaBack = Math.max(0, uaBack + +ub.dataset.uaback); render(); return; }
   const ab = e.target.closest("[data-afdback]");
   if (ab) { afd.back = Math.max(0, afd.back + +ab.dataset.afdback); afdLoad(); return; }
+  const ao = e.target.closest("[data-afdoffice]"), aother = e.target.closest("[data-afdother]");
+  if (ao || aother) {
+    let o = ao ? ao.dataset.afdoffice : (prompt("NWS office code (3 letters, e.g. FFC for Atlanta / Peachtree City)") || "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(o)) { if (aother && o) alert("That should be 3 letters, like FFC."); return; }
+    afd.office = o === data.wfo ? "" : o; store.set("wx.afdOffice", afd.office);
+    if (o !== data.wfo) { afd.pin = o; store.set("wx.afdPin", o); }
+    afd.back = 0; afdLoad(); return;
+  }
+  const af = e.target.closest("[data-afdfollow]"), au = e.target.closest("[data-afdunfollow]");
+  if (af || au) {
+    e.preventDefault();
+    afd.follow = af ? { wfo: afdOffice(), who: af.dataset.afdfollow } : null; store.set("wx.afdFollow", afd.follow);
+    Object.assign(afd, { back: 0, hits: [], scanned: 0 }); afdLoad(); return;
+  }
   const ss = e.target.closest("[data-snds]"), sb = e.target.closest("[data-sndback]"), sv = e.target.closest("[data-sndview]");
   if (ss) { sndSite = ss.dataset.snds; render(); return; }
   if (sb) { sndBack = Math.max(0, sndBack + +sb.dataset.sndback); render(); return; }
@@ -1259,18 +1274,45 @@ function sndCard() {
   </details>`;
 }
 // ---- Area Forecast Discussion from the local NWS office (api.weather.gov), loaded when the card opens
-const afd = { open: false, back: 0, secs: null, wfo: null, list: null, text: {}, err: null, busy: false };
+const afd = { open: false, back: 0, secs: null, seq: 0, wfo: null, list: null, text: {}, err: null, busy: false, hits: [], scanned: 0,
+  office: store.get("wx.afdOffice", ""), pin: store.get("wx.afdPin", ""), follow: store.get("wx.afdFollow", null) };
+const AFD_SCAN = 80;  // when following a forecaster, look back through at most this many discussions (~2-3 weeks)
+const afdOffice = () => afd.office || data?.wfo || "";
+const afdFollowing = () => afd.follow && afd.follow.wfo === afdOffice() ? afd.follow.who : null;
+// a section can be signed by two forecasters ("37/Vaughn"), so compare each name or number on its own
+const afdNames = w => w.split(/\s*[/,&]\s*|\s+and\s+/i).filter(Boolean);
+const afdBy = (t, who) => afdParse(t).sig.some(g => afdNames(g.who).some(n => n.toLowerCase() === who.toLowerCase()));
+async function afdText(item) {
+  if (!afd.text[item.id]) afd.text[item.id] = (await getJSON(`https://api.weather.gov/products/${item.id}`, 1)).productText || "";
+  return afd.text[item.id];
+}
 async function afdLoad() {
-  const wfo = data?.wfo;
+  const wfo = afdOffice();
   if (!wfo || !afd.open) return;
-  if (afd.wfo !== wfo) Object.assign(afd, { wfo, list: null, text: {}, back: 0 });
+  if (afd.wfo !== wfo) Object.assign(afd, { wfo, list: null, text: {}, back: 0, hits: [], scanned: 0 });
+  const seq = ++afd.seq;
   afd.err = null; afd.busy = true; render();
   try {
     if (!afd.list) afd.list = (await getJSON(`https://api.weather.gov/products/types/AFD/locations/${wfo}`, 1))["@graph"] || [];
-    afd.back = Math.min(afd.back, Math.max(0, afd.list.length - 1));
-    const item = afd.list[afd.back];
-    if (item && !afd.text[item.id]) afd.text[item.id] = (await getJSON(`https://api.weather.gov/products/${item.id}`, 1)).productText || "";
+    const who = afdFollowing();
+    if (who) {
+      // only this forecaster's discussions: read older ones a few at a time until there are enough
+      const max = Math.min(afd.list.length, AFD_SCAN);
+      while (afd.hits.length <= afd.back && afd.scanned < max) {
+        const batch = afd.list.slice(afd.scanned, Math.min(max, afd.scanned + 6));
+        const texts = await Promise.all(batch.map(afdText));
+        texts.forEach((t, i) => { if (afdBy(t, who)) afd.hits.push(afd.scanned + i); });
+        afd.scanned += batch.length;
+        if (seq !== afd.seq) return;
+      }
+      afd.back = Math.min(afd.back, Math.max(0, afd.hits.length - 1));
+    } else {
+      afd.back = Math.min(afd.back, Math.max(0, afd.list.length - 1));
+      const item = afd.list[afd.back];
+      if (item) await afdText(item);
+    }
   } catch (e) { afd.err = e.message || "Couldn't load the discussion."; }
+  if (seq !== afd.seq) return;
   afd.busy = false; render();
 }
 function afdParse(t) {
@@ -1311,26 +1353,37 @@ function afdBlock(lines) {
 const afdWho = w => /^\d+$/.test(w) ? `forecaster #${esc(w)}` : esc(w);
 function afdCard() {
   if (!loc || !data?.wfo) return "";
-  const item = afd.wfo === data.wfo ? afd.list?.[afd.back] : null;
+  const wfo = afdOffice(), who = afdFollowing();
+  const ready = afd.wfo === wfo && afd.list;
+  const idx = !ready ? -1 : who ? (afd.hits[afd.back] ?? -1) : afd.back;
+  const item = idx >= 0 ? afd.list[idx] : null;
   const text = item ? afd.text[item.id] : null;
   const P = text ? afdParse(text) : null;
-  const when = item ? fmt(Date.parse(item.issuanceTime), { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+  const when = item ? fmt(Date.parse(item.issuanceTime), { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const keyIdx = P ? Math.max(0, P.secs.findIndex(x => /KEY MESSAGE|SYNOPSIS|DISCUSSION/i.test(x.title))) : 0;
-  const body = !afd.open ? "" : afd.err ? `<div class="uamiss">${esc(afd.err)}</div>`
-    : !P ? `<div class="uamiss">${afd.busy ? "Loading the discussion…" : "No discussion found."}</div>`
+  const scanDone = ready && afd.scanned >= Math.min(afd.list.length, AFD_SCAN);
+  const olderOff = !ready || (who ? scanDone && afd.back >= afd.hits.length - 1 : afd.back >= afd.list.length - 1);
+  const missing = who && scanDone && !afd.hits.length
+    ? `No discussion by ${afdWho(who)} in ${esc(wfo)}'s last ${afd.scanned} (back to ${esc(fmt(Date.parse(afd.list[afd.scanned - 1]?.issuanceTime), { month: "short", day: "numeric" }))}).` : "";
+  const body = afd.err ? `<div class="uamiss">${esc(afd.err)}</div>`
+    : missing ? `<div class="uamiss">${missing}</div>`
+    : !P ? `<div class="uamiss">${afd.busy ? (who ? `Looking for ${afdWho(who)}'s discussions…` : "Loading the discussion…") : "No discussion found."}</div>`
     : `<div class="afdbody">${P.secs.map((x, i) => {
         const [title, sub] = x.title.split(/\s+(?=[(/])/, 2);
         const by = P.sig.find(g => x.title.toUpperCase().startsWith(g.part));
         const on = afd.secs ? afd.secs.has(x.title) : i === keyIdx;
-        return `<details class="afdsec" data-t="${esc(x.title)}" ${on ? "open" : ""}><summary>${esc(title)}${sub ? ` <span class="k">${esc(sub.replace(/^\/|\/$/g, ""))}</span>` : ""}${by ? ` <span class="k">· ${afdWho(by.who)}</span>` : ""}</summary>${afdBlock(x.lines)}</details>`;
+        return `<details class="afdsec" data-t="${esc(x.title)}" ${on ? "open" : ""}><summary>${esc(title)}${sub ? ` <span class="k">${esc(sub.replace(/^\/|\/$/g, ""))}</span>` : ""}${by ? ` <span class="k">· ${afdNames(by.who).map(afdWho).join(" / ")}</span>` : ""}</summary>${afdBlock(x.lines)}</details>`;
       }).join("")}</div>`;
+  const offices = [...new Set([data.wfo, afd.pin, wfo].filter(Boolean))];
+  const sig = P?.sig.length ? `<div class="afdwho afdsig">Written by ${P.sig.map(g => `<span class="k">${esc(g.part.toLowerCase())}</span> ${afdNames(g.who).map(n => `<button class="afdname" data-afdfollow="${esc(n)}" title="Only show this forecaster's discussions">${afdWho(n)}</button>`).join(" / ")}`).join(" · ")}</div>` : "";
   return `<details class="card ua afd" ${afd.open ? "open" : ""}>
-    <summary><h2>Forecast discussion <span>· ${esc(data.wfo)}${when ? " · " + esc(when) : ""} ▾</span></h2></summary>
-    ${afd.open ? `${P ? `<div class="afdwho"><b>${esc(P.office.replace(/^National Weather Service\s*/i, "NWS "))}</b> <span class="k">· ${esc(P.issued)}</span></div>
-      ${P.sig.length ? `<div class="afdwho afdsig">Written by ${P.sig.map(g => `<span class="k">${esc(g.part.toLowerCase())}</span> <b>${afdWho(g.who)}</b>`).join(" · ")}</div>` : ""}` : ""}
-    <div class="uanav"><button data-afdback="1" ${afd.list && afd.back >= afd.list.length - 1 ? "disabled" : ""}>◀ older</button><span>${esc(when || "latest")}</span><button data-afdback="-1" ${afd.back ? "" : "disabled"}>newer ▶</button></div>
+    <summary><h2>Forecast discussion <span>· ${esc(wfo)}${who ? " · " + afdWho(who) : ""}${when ? " · " + esc(when) : ""} ▾</span></h2></summary>
+    ${afd.open ? `<div class="sndsites">${offices.map(o => `<button data-afdoffice="${esc(o)}" class="${o === wfo ? "on" : ""}">${esc(o)}${o === data.wfo ? ' <span class="k">here</span>' : ""}</button>`).join("")}<button data-afdother>Other office…</button></div>
+    ${who ? `<div class="afdwho afdsig">Only discussions by <b>${afdWho(who)}</b> · <button class="afdname" data-afdunfollow>show everyone</button></div>` : ""}
+    ${P ? `<div class="afdwho"><b>${esc(P.office.replace(/^National Weather Service\s*/i, "NWS "))}</b> <span class="k">· ${esc(P.issued)}</span></div>${sig}` : ""}
+    <div class="uanav"><button data-afdback="1" ${olderOff ? "disabled" : ""}>◀ older</button><span>${esc(when || "latest")}</span><button data-afdback="-1" ${afd.back ? "" : "disabled"}>newer ▶</button></div>
     ${body}` : ""}
-    <div class="onote">The forecasters' own write-up of their reasoning, from the NWS office that covers you. Tap a section to open it · <a href="https://forecast.weather.gov/product.php?site=${esc(data.wfo)}&issuedby=${esc(data.wfo)}&product=AFD" target="_blank" rel="noopener">on weather.gov ↗</a></div>
+    <div class="onote">The forecasters' own write-up of their reasoning, from the NWS office that covers you (or pick another). Tap a forecaster's name to see only their discussions · <a href="https://forecast.weather.gov/product.php?site=${esc(wfo)}&issuedby=${esc(wfo)}&product=AFD" target="_blank" rel="noopener">on weather.gov ↗</a></div>
   </details>`;
 }
 
