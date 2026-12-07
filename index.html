@@ -244,6 +244,7 @@
   .afdwho { padding: 8px 14px 0; font-size: 14px; }
   .afdbody { padding: 4px 14px 8px; }
   .afdsig { font-size: 13px; }
+  .afdname.on { text-decoration: underline; }
   .afdname { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; }
   .afdsec { border-top: 1px solid var(--line); padding: 8px 0; }
   .afdsec:first-child { border-top: 0; }
@@ -903,6 +904,7 @@ async function load(l, { quiet = false } = {}) {
     u.search = `?at=${lat},${lon}&n=${encodeURIComponent(locLabel(loc))}`;
     history.replaceState(null, "", u);
     render();
+    if (afd.open && afd.wfo !== afdOffice()) afdLoad();
     // SPC/WPC outlooks come from a separate (slower) service; fill them in when they land
     fetchOutlooks(lat, lon).then(o => {
       if (seq !== loadSeq) return;
@@ -1127,7 +1129,10 @@ $("#main").addEventListener("click", e => {
   const af = e.target.closest("[data-afdfollow]"), au = e.target.closest("[data-afdunfollow]");
   if (af || au) {
     e.preventDefault();
-    afd.follow = af ? { wfo: afdOffice(), who: af.dataset.afdfollow } : null; store.set("wx.afdFollow", afd.follow);
+    // tapping a name adds it to (or takes it off) the list followed at this office
+    const n = af?.dataset.afdfollow, cur = afdFollowing() || [];
+    const next = !af ? [] : cur.some(w => w.toLowerCase() === n.toLowerCase()) ? cur.filter(w => w.toLowerCase() !== n.toLowerCase()) : [...cur, n];
+    afd.follow = next.length ? { wfo: afdOffice(), who: next } : null; store.set("wx.afdFollow", afd.follow);
     Object.assign(afd, { back: 0, hits: [], scanned: 0 }); afdLoad(); return;
   }
   const ss = e.target.closest("[data-snds]"), sb = e.target.closest("[data-sndback]"), sv = e.target.closest("[data-sndview]");
@@ -1278,10 +1283,13 @@ const afd = { open: false, back: 0, secs: null, seq: 0, wfo: null, list: null, t
   office: store.get("wx.afdOffice", ""), pin: store.get("wx.afdPin", ""), follow: store.get("wx.afdFollow", null) };
 const AFD_SCAN = 80;  // when following a forecaster, look back through at most this many discussions (~2-3 weeks)
 const afdOffice = () => afd.office || data?.wfo || "";
-const afdFollowing = () => afd.follow && afd.follow.wfo === afdOffice() ? afd.follow.who : null;
+// following one or more forecasters at one office: { wfo, who: ["Raye", "37"] } (older saves held a single name)
+if (afd.follow && !Array.isArray(afd.follow.who)) afd.follow.who = [afd.follow.who];
+const afdFollowing = () => afd.follow && afd.follow.wfo === afdOffice() && afd.follow.who.length ? afd.follow.who : null;
+const afdWhoList = list => list.map(afdWho).join(" or ");
 // a section can be signed by two forecasters ("37/Vaughn"), so compare each name or number on its own
 const afdNames = w => w.split(/\s*[/,&]\s*|\s+and\s+/i).filter(Boolean);
-const afdBy = (t, who) => afdParse(t).sig.some(g => afdNames(g.who).some(n => n.toLowerCase() === who.toLowerCase()));
+const afdBy = (t, list) => afdParse(t).sig.some(g => afdNames(g.who).some(n => list.some(w => n.toLowerCase() === w.toLowerCase())));
 async function afdText(item) {
   if (!afd.text[item.id]) afd.text[item.id] = (await getJSON(`https://api.weather.gov/products/${item.id}`, 1)).productText || "";
   return afd.text[item.id];
@@ -1364,10 +1372,10 @@ function afdCard() {
   const scanDone = ready && afd.scanned >= Math.min(afd.list.length, AFD_SCAN);
   const olderOff = !ready || (who ? scanDone && afd.back >= afd.hits.length - 1 : afd.back >= afd.list.length - 1);
   const missing = who && scanDone && !afd.hits.length
-    ? `No discussion by ${afdWho(who)} in ${esc(wfo)}'s last ${afd.scanned} (back to ${esc(fmt(Date.parse(afd.list[afd.scanned - 1]?.issuanceTime), { month: "short", day: "numeric" }))}).` : "";
+    ? `No discussion by ${afdWhoList(who)} in ${esc(wfo)}'s last ${afd.scanned} (back to ${esc(fmt(Date.parse(afd.list[afd.scanned - 1]?.issuanceTime), { month: "short", day: "numeric" }))}).` : "";
   const body = afd.err ? `<div class="uamiss">${esc(afd.err)}</div>`
     : missing ? `<div class="uamiss">${missing}</div>`
-    : !P ? `<div class="uamiss">${afd.busy ? (who ? `Looking for ${afdWho(who)}'s discussions…` : "Loading the discussion…") : "No discussion found."}</div>`
+    : !P ? `<div class="uamiss">${afd.busy ? (who ? `Looking for discussions by ${afdWhoList(who)}…` : "Loading the discussion…") : "No discussion found."}</div>`
     : `<div class="afdbody">${P.secs.map((x, i) => {
         const [title, sub] = x.title.split(/\s+(?=[(/])/, 2);
         const by = P.sig.find(g => x.title.toUpperCase().startsWith(g.part));
@@ -1375,15 +1383,15 @@ function afdCard() {
         return `<details class="afdsec" data-t="${esc(x.title)}" ${on ? "open" : ""}><summary>${esc(title)}${sub ? ` <span class="k">${esc(sub.replace(/^\/|\/$/g, ""))}</span>` : ""}${by ? ` <span class="k">· ${afdNames(by.who).map(afdWho).join(" / ")}</span>` : ""}</summary>${afdBlock(x.lines)}</details>`;
       }).join("")}</div>`;
   const offices = [...new Set([data.wfo, afd.pin, wfo].filter(Boolean))];
-  const sig = P?.sig.length ? `<div class="afdwho afdsig">Written by ${P.sig.map(g => `<span class="k">${esc(g.part.toLowerCase())}</span> ${afdNames(g.who).map(n => `<button class="afdname" data-afdfollow="${esc(n)}" title="Only show this forecaster's discussions">${afdWho(n)}</button>`).join(" / ")}`).join(" · ")}</div>` : "";
+  const sig = P?.sig.length ? `<div class="afdwho afdsig">Written by ${P.sig.map(g => `<span class="k">${esc(g.part.toLowerCase())}</span> ${afdNames(g.who).map(n => `<button class="afdname${who?.some(w => w.toLowerCase() === n.toLowerCase()) ? " on" : ""}" data-afdfollow="${esc(n)}" title="Follow (or stop following) this forecaster">${afdWho(n)}</button>`).join(" / ")}`).join(" · ")}</div>` : "";
   return `<details class="card ua afd" ${afd.open ? "open" : ""}>
-    <summary><h2>Forecast discussion <span>· ${esc(wfo)}${who ? " · " + afdWho(who) : ""}${when ? " · " + esc(when) : ""} ▾</span></h2></summary>
+    <summary><h2>Forecast discussion <span>· ${esc(wfo)}${who ? " · " + afdWhoList(who) : ""}${when ? " · " + esc(when) : ""} ▾</span></h2></summary>
     ${afd.open ? `<div class="sndsites">${offices.map(o => `<button data-afdoffice="${esc(o)}" class="${o === wfo ? "on" : ""}">${esc(o)}${o === data.wfo ? ' <span class="k">here</span>' : ""}</button>`).join("")}<button data-afdother>Other office…</button></div>
-    ${who ? `<div class="afdwho afdsig">Only discussions by <b>${afdWho(who)}</b> · <button class="afdname" data-afdunfollow>show everyone</button></div>` : ""}
+    ${who ? `<div class="afdwho afdsig">Only discussions by <b>${afdWhoList(who)}</b> · <button class="afdname" data-afdunfollow>show everyone</button></div>` : ""}
     ${P ? `<div class="afdwho"><b>${esc(P.office.replace(/^National Weather Service\s*/i, "NWS "))}</b> <span class="k">· ${esc(P.issued)}</span></div>${sig}` : ""}
     <div class="uanav"><button data-afdback="1" ${olderOff ? "disabled" : ""}>◀ older</button><span>${esc(when || "latest")}</span><button data-afdback="-1" ${afd.back ? "" : "disabled"}>newer ▶</button></div>
     ${body}` : ""}
-    <div class="onote">The forecasters' own write-up of their reasoning, from the NWS office that covers you (or pick another). Tap a forecaster's name to see only their discussions · <a href="https://forecast.weather.gov/product.php?site=${esc(wfo)}&issuedby=${esc(wfo)}&product=AFD" target="_blank" rel="noopener">on weather.gov ↗</a></div>
+    <div class="onote">The forecasters' own write-up of their reasoning, from the NWS office that covers you (or pick another). Tap a forecaster's name to follow them (tap more names to follow several, tap again to stop) · <a href="https://forecast.weather.gov/product.php?site=${esc(wfo)}&issuedby=${esc(wfo)}&product=AFD" target="_blank" rel="noopener">on weather.gov ↗</a></div>
   </details>`;
 }
 
@@ -1555,6 +1563,14 @@ setTimeout(pollChipAlerts, 4000);
   renderChips();
   const qs = new URLSearchParams(location.search);
   const at = qs.get("at"), z = qs.get("zip") || qs.get("q");
+  // ?afd=FFC:Raye,37 sets the discussion office and who to follow on this phone, then opens the card
+  const fa = (qs.get("afd") || "").match(/^([A-Za-z]{3})(?::(.+))?$/);
+  if (fa) {
+    const o = fa[1].toUpperCase(), who = (fa[2] || "").split(",").map(x => x.trim().replace(/^#/, "")).filter(Boolean);
+    afd.office = afd.pin = o; store.set("wx.afdOffice", o); store.set("wx.afdPin", o);
+    afd.follow = who.length ? { wfo: o, who } : null; store.set("wx.afdFollow", afd.follow);
+    afd.open = true;  // loads once the forecast has (see load())
+  }
   if (at) {
     const [lat, lon] = at.split(",").map(Number);
     const [name, state] = (qs.get("n") || "").split(",").map(s => s.trim());
